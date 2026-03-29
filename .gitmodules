@@ -1,0 +1,3 @@
+[submodule "submodules/gitclaw"]
+	path = submodules/gitclaw
+	url = https://github.com/open-gitagent/gitclaw

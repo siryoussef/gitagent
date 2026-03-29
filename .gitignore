@@ -7,3 +7,11 @@ dist/
 site/
 site-v2/
 .claude/
+
+# Nix/Devenv
+.devenv/
+result
+.direnv
+
+# Submodules
+submodules/
