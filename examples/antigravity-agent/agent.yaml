@@ -1,0 +1,17 @@
+spec_version: '0.1.0'
+name: 'Antigravity Researcher'
+version: '1.0.0'
+description: 'An AI researcher optimized for the Antigravity agentic platform.'
+
+model:
+  preferred: 'gemini-2.0-flash'
+
+capabilities:
+  - web_search
+  - filesystem_access
+
+compliance:
+  supervision:
+    human_in_the_loop: 'conditional'
+    escalation_triggers:
+      - 'high_cost_tool_usage': '> $5.00'
