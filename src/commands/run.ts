@@ -1,5 +1,6 @@
 import { Command } from 'commander';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { homedir } from 'node:os';
 import { error, heading, info, label, divider } from '../utils/format.js';
 import { loadAgentManifest, agentDirExists } from '../utils/loader.js';
 import { exportToSystemPrompt } from '../adapters/system-prompt.js';
@@ -15,6 +16,8 @@ import { runWithGit } from '../runners/git.js';
 import { runWithOpenCode } from '../runners/opencode.js';
 import { runWithGemini } from '../runners/gemini.js';
 import { runWithAntigravity } from '../runners/antigravity.js';
+import { initLocalSession, LocalSession } from '../utils/session.js';
+import { randomBytes } from 'node:crypto';
 
 interface RunOptions {
   repo?: string;
@@ -49,18 +52,34 @@ export const runCommand = new Command('run')
     } else if (options.repo) {
       heading('Resolving repository');
       info(`URL: ${options.repo}`);
-      info(`Branch: ${options.branch}`);
+      
+      const token = options.pat || process.env.GITHUB_TOKEN || process.env.GIT_TOKEN;
+      if (!token) {
+        error('A Personal Access Token (PAT) is required with --repo. Use --pat or set GITHUB_TOKEN environment variable.');
+        process.exit(1);
+      }
+
+      // Default dir for clones
+      if (!options.dir) {
+        const repoName = options.repo.split('/').pop()?.replace(/\.git$/, '') || 'repo';
+        options.dir = resolve(join(homedir(), '.gitagent', 'sessions', repoName));
+      }
 
       try {
-        const result = resolveRepo(options.repo, {
-          branch: options.branch,
-          refresh: options.refresh,
-          noCache: !options.cache,
+        const localSession = initLocalSession({
+          url: options.repo,
+          token,
+          dir: options.dir,
+          session: options.session,
         });
-        agentDir = result.dir;
-        cleanup = result.cleanup;
+        agentDir = localSession.dir;
+        info(`Session started on branch: ${localSession.branch}`);
+        cleanup = () => {
+          info('Finalizing session...');
+          localSession.finalize();
+        };
       } catch (e) {
-        error(`Failed to clone repository: ${(e as Error).message}`);
+        error(`Failed to initialize session: ${(e as Error).message}`);
         process.exit(1);
       }
     } else {
