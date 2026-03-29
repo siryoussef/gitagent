@@ -7,6 +7,7 @@ import { exportToOpenClaw } from '../adapters/openclaw.js';
 import { AgentManifest } from '../utils/loader.js';
 import { error, info, success, warn } from '../utils/format.js';
 import { ensureOpenClawAuth } from '../utils/auth-provision.js';
+import { openclawMemory } from '../utils/memory-sync.js';
 
 export interface OpenClawRunOptions {
   prompt?: string;
@@ -78,6 +79,9 @@ export function runWithOpenClaw(agentDir: string, manifest: AgentManifest, optio
   const configFile = join(workspaceDir, 'openclaw.json');
   writeFileSync(configFile, JSON.stringify(config, null, 2), 'utf-8');
 
+  // Memory Export (agent memory/ -> workspace memory/)
+  openclawMemory.export(agentDir, workspaceDir);
+
   info(`Workspace prepared at ${workspaceDir}`);
   info(`  AGENTS.md, SOUL.md${exp.toolsMd ? ', TOOLS.md' : ''}`);
   if (exp.skills.length > 0) {
@@ -114,6 +118,9 @@ export function runWithOpenClaw(agentDir: string, manifest: AgentManifest, optio
         OPENCLAW_CONFIG: configFile,
       },
     });
+
+    // Memory Sync (workspace memory/ -> agent memory/)
+    openclawMemory.sync(workspaceDir, agentDir);
 
     if (result.error) {
       error(`Failed to launch OpenClaw: ${result.error.message}`);

@@ -238,6 +238,30 @@ See [`examples/nvidia-deep-researcher/`](examples/nvidia-deep-researcher/) for t
 # Install
 npm i @open-gitagent/gitagent
 
+### Nix & Devenv (Alternative)
+
+If you use [Nix](https://nixos.org/), you can use the provided flake for direct building or consumption:
+
+```bash
+# Enter development shell (Node.js 22 + TypeScript) via devenv
+devenv shell
+
+# Build and run directly via Nix
+nix run . -- --help
+```
+
+You can also use this flake as an overlay in your own NixOS/Home Manager configuration:
+
+```nix
+{
+  inputs.gitagent.url = "github:open-gitagent/gitagent";
+  # ...
+  outputs = { nixpkgs, gitagent, ... }: {
+    nixpkgs.overlays = [ gitagent.overlays.default ];
+  };
+}
+```
+
 # Create a new agent
 gitagent init --template standard
 
@@ -312,6 +336,7 @@ compliance:
 | `gitagent audit` | Generate compliance audit report |
 | `gitagent skills <cmd>` | Manage skills (`search`, `install`, `list`, `info`) |
 | `gitagent lyzr <cmd>` | Manage Lyzr agents (`create`, `update`, `info`, `run`) |
+| `gitagent memory <cmd>` | Manage agent shared memory (`status`, `sync`, `clear`) |
 
 ## Compliance
 
@@ -358,6 +383,7 @@ Adapters are used by both `export` and `run`. Available adapters:
 | `git` | Git-native execution (run only) |
 | `opencode` | OpenCode instructions + config |
 | `gemini` | Google Gemini CLI (GEMINI.md + settings.json) |
+| `antigravity` | Antigravity CLI (`antigravity chat`) |
 | `openclaw` | OpenClaw format |
 | `nanobot` | Nanobot format |
 | `cursor` | Cursor `.cursor/rules/*.mdc` files |
@@ -393,6 +419,7 @@ See the `examples/` directory:
 - **`examples/full/`** — Production compliance agent with all directories, hooks, workflows, sub-agents, SOD with DUTIES.md, and regulatory artifacts
 - **`examples/gitagent-helper/`** — Helper agent that assists with creating gitagent definitions
 - **`examples/lyzr-agent/`** — Example Lyzr Studio integration
+- **`examples/antigravity-agent/`** — Research agent for the Antigravity platform
 
 ## Specification
 
