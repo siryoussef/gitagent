@@ -24,6 +24,8 @@ interface RunOptions {
   cache: boolean;
   prompt?: string;
   dir?: string;
+  pat?: string;
+  session?: string;
 }
 
 export const runCommand = new Command('run')
@@ -33,6 +35,8 @@ export const runCommand = new Command('run')
   .option('-b, --branch <branch>', 'Git branch/tag to clone', 'main')
   .option('--refresh', 'Force re-clone (pull latest)', false)
   .option('--no-cache', 'Clone to temp dir, delete on exit')
+  .option('--pat <token>', 'GitHub Personal Access Token')
+  .option('--session <branch>', 'Resume an existing session branch')
   .option('-p, --prompt <query>', 'Initial prompt to send to the agent')
   .option('-d, --dir <dir>', 'Use local directory instead of git URL')
   .action(async (options: RunOptions) => {
@@ -104,7 +108,11 @@ export const runCommand = new Command('run')
           runWithCrewAI(agentDir, manifest);
           break;
         case 'openclaw':
-          runWithOpenClaw(agentDir, manifest, { prompt: options.prompt });
+          runWithOpenClaw(agentDir, manifest, { 
+            prompt: options.prompt,
+            session: options.session,
+            pat: options.pat
+          });
           break;
         case 'nanobot':
           runWithNanobot(agentDir, manifest, { prompt: options.prompt });

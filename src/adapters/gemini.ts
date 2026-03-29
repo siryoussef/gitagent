@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import yaml from 'js-yaml';
-import { loadAgentManifest, loadFileIfExists } from '../utils/loader.js';
+import { loadAgentManifest, loadFileIfExists, loadSoul, loadRules, loadDuties } from '../utils/loader.js';
+import { discoverPlugins } from '../utils/plugins.js';
 import { loadAllSkills, getAllowedTools } from '../utils/skill-loader.js';
 import { buildComplianceSection } from './shared.js';
 
@@ -56,21 +57,21 @@ function buildInstructions(
   parts.push('');
 
   // SOUL.md → identity section
-  const soul = loadFileIfExists(join(agentDir, 'SOUL.md'));
+  const soul = loadSoul(agentDir);
   if (soul) {
     parts.push(soul);
     parts.push('');
   }
 
   // RULES.md → constraints section
-  const rules = loadFileIfExists(join(agentDir, 'RULES.md'));
+  const rules = loadRules(agentDir);
   if (rules) {
     parts.push(rules);
     parts.push('');
   }
 
   // DUTIES.md → segregation of duties policy
-  const duty = loadFileIfExists(join(agentDir, 'DUTIES.md'));
+  const duty = loadDuties(agentDir);
   if (duty) {
     parts.push(duty);
     parts.push('');
@@ -123,6 +124,26 @@ function buildInstructions(
             parts.push('');
           }
         } catch { /* skip malformed tools */ }
+      }
+    }
+  }
+
+  // Plugin Tools
+  const loadedPlugins = discoverPlugins(agentDir);
+  for (const plugin of loadedPlugins) {
+    if (plugin.tools.length > 0) {
+      parts.push(`## Plugin Tools: ${plugin.manifest.id}`);
+      parts.push('');
+      for (const tool of (plugin as any).tools) {
+        parts.push(`### ${tool.name}`);
+        if (tool.description) parts.push(tool.description);
+        if (tool.input_schema) {
+          parts.push('');
+          parts.push('```yaml');
+          parts.push(yaml.dump(tool.input_schema).trimEnd());
+          parts.push('```');
+        }
+        parts.push('');
       }
     }
   }

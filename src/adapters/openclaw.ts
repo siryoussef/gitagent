@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import yaml from 'js-yaml';
-import { loadAgentManifest, loadFileIfExists } from '../utils/loader.js';
-import { loadAllSkills, getAllowedTools } from '../utils/skill-loader.js';
+import { loadAgentManifest, loadFileIfExists, loadSoul, loadRules, loadDuties } from '../utils/loader.js';
+import { discoverPlugins } from '../utils/plugins.js';
 
 /**
  * Export a gitagent to OpenClaw workspace format.
@@ -39,17 +39,20 @@ export function exportToOpenClaw(dir: string): OpenClawExport {
   // --- openclaw.json config ---
   const config = buildOpenClawConfig(agentDir, manifest);
 
-  // --- SOUL.md (passthrough) ---
-  const soulMd = loadFileIfExists(join(agentDir, 'SOUL.md')) ?? `# ${manifest.name}\n${manifest.description}`;
+  // --- Discover Plugins ---
+  const loadedPlugins = discoverPlugins(agentDir);
 
-  // --- AGENTS.md (identity + rules + knowledge + compliance) ---
+  // --- SOUL.md (passthrough) ---
+  const soulMd = loadSoul(agentDir) ?? `# ${manifest.name}\n${manifest.description}`;
+
+  // --- AGENTS.md (identity + rules + duties + knowledge + compliance) ---
   const agentsMd = buildAgentsMd(agentDir, manifest);
 
-  // --- TOOLS.md (tool definitions) ---
-  const toolsMd = buildToolsMd(agentDir);
+  // --- TOOLS.md (tool definitions + plugin tools) ---
+  const toolsMd = buildToolsMd(agentDir, loadedPlugins);
 
-  // --- Skills (passthrough SKILL.md files) ---
-  const skills = collectSkills(agentDir);
+  // --- Skills (passthrough SKILL.md files + plugin skills) ---
+  const skills = [...collectSkills(agentDir), ...loadedPlugins.flatMap(p => p.skills)];
 
   // --- Sub-agents (separate workspaces) ---
   const subAgents = exportSubAgents(agentDir, manifest);
@@ -65,7 +68,7 @@ export function exportToOpenClawString(dir: string): string {
   const exp = exportToOpenClaw(dir);
   const parts: string[] = [];
   const hasSubAgents = exp.subAgents.length > 0;
-  const mainPrefix = hasSubAgents ? `workspace-${exp.config && (exp.config as Record<string, Record<string, string[]>>).agents?.list?.[0] || 'main'}` : 'workspace';
+  const mainPrefix = hasSubAgents ? `workspace-${(exp.config as any).agents?.list?.[0] || 'main'}` : 'workspace';
 
   parts.push('# === openclaw.json ===');
   parts.push(JSON.stringify(exp.config, null, 2));
@@ -110,7 +113,7 @@ export function exportToOpenClawString(dir: string): string {
   return parts.join('\n');
 }
 
-function buildOpenClawConfig(agentDir: string, manifest: ReturnType<typeof loadAgentManifest>): object {
+function buildOpenClawConfig(agentDir: string, manifest: any): object {
   const mainModel = mapModelName(manifest.model?.preferred ?? 'anthropic/claude-sonnet-4-5-20250929');
 
   // Check for sub-agents → multi-agent config
@@ -152,7 +155,7 @@ function buildOpenClawConfig(agentDir: string, manifest: ReturnType<typeof loadA
 function buildAgentConfig(
   model: string,
   workspace: string,
-  manifest: ReturnType<typeof loadAgentManifest>,
+  manifest: any,
 ): Record<string, unknown> {
   const agentConfig: Record<string, unknown> = { model, workspace };
 
@@ -189,7 +192,7 @@ function mapModelName(model: string): string {
   return model;
 }
 
-function buildAgentsMd(agentDir: string, manifest: ReturnType<typeof loadAgentManifest>): string {
+function buildAgentsMd(agentDir: string, manifest: any): string {
   const parts: string[] = [];
 
   // Agent identity header
@@ -201,32 +204,41 @@ function buildAgentsMd(agentDir: string, manifest: ReturnType<typeof loadAgentMa
   }
 
   // RULES.md
-  const rules = loadFileIfExists(join(agentDir, 'RULES.md'));
+  const rules = loadRules(agentDir);
   if (rules) {
     parts.push('');
     parts.push(rules);
+  }
+
+  // DUTIES.md
+  const duties = loadDuties(agentDir);
+  if (duties) {
+    parts.push('\n## Duties\n');
+    parts.push(duties);
   }
 
   // Knowledge documents (always_load)
   const knowledgeDir = join(agentDir, 'knowledge');
   const indexPath = join(knowledgeDir, 'index.yaml');
   if (existsSync(indexPath)) {
-    const index = yaml.load(readFileSync(indexPath, 'utf-8')) as {
-      documents?: Array<{ path: string; always_load?: boolean }>;
-    };
+    try {
+      const index = yaml.load(readFileSync(indexPath, 'utf-8')) as {
+        documents?: Array<{ path: string; always_load?: boolean }>;
+      };
 
-    if (index.documents) {
-      const alwaysLoad = index.documents.filter(d => d.always_load);
-      if (alwaysLoad.length > 0) {
-        parts.push('\n## Knowledge Base\n');
-        for (const doc of alwaysLoad) {
-          const content = loadFileIfExists(join(knowledgeDir, doc.path));
-          if (content) {
-            parts.push(`### ${doc.path}\n${content}\n`);
+      if (index.documents) {
+        const alwaysLoad = index.documents.filter(d => d.always_load);
+        if (alwaysLoad.length > 0) {
+          parts.push('\n## Knowledge Base\n');
+          for (const doc of alwaysLoad) {
+            const content = loadFileIfExists(join(knowledgeDir, doc.path));
+            if (content) {
+              parts.push(`### ${doc.path}\n${content}\n`);
+            }
           }
         }
       }
-    }
+    } catch { /* skip */ }
   }
 
   // Compliance constraints
@@ -266,7 +278,7 @@ function buildAgentsMd(agentDir: string, manifest: ReturnType<typeof loadAgentMa
   // Sub-agents
   if (manifest.agents) {
     parts.push('\n## Sub-Agents\n');
-    for (const [name, config] of Object.entries(manifest.agents)) {
+    for (const [name, config] of Object.entries(manifest.agents) as any) {
       parts.push(`### ${name}`);
       if (config.description) parts.push(config.description);
       if (config.delegation?.mode) parts.push(`Delegation: ${config.delegation.mode}`);
@@ -278,47 +290,52 @@ function buildAgentsMd(agentDir: string, manifest: ReturnType<typeof loadAgentMa
   return parts.join('\n');
 }
 
-function buildToolsMd(agentDir: string): string {
-  const toolsDir = join(agentDir, 'tools');
-  if (!existsSync(toolsDir)) return '';
-
-  const files = readdirSync(toolsDir).filter(f => f.endsWith('.yaml'));
-  if (files.length === 0) return '';
-
+function buildToolsMd(agentDir: string, plugins: any[] = []): string {
   const parts: string[] = ['# Tools\n'];
+  let hasTools = false;
 
-  for (const file of files) {
-    try {
-      const content = readFileSync(join(toolsDir, file), 'utf-8');
-      const toolConfig = yaml.load(content) as {
-        name: string;
-        description: string;
-        input_schema?: {
-          properties?: Record<string, { type: string; description?: string }>;
-          required?: string[];
-        };
-      };
-
-      parts.push(`## ${toolConfig.name}`);
-      parts.push(`${toolConfig.description}\n`);
-
-      if (toolConfig.input_schema?.properties) {
-        parts.push('**Parameters:**');
-        for (const [name, schema] of Object.entries(toolConfig.input_schema.properties)) {
-          const required = toolConfig.input_schema.required?.includes(name) ? ' (required)' : '';
-          parts.push(`- \`${name}\` (${schema.type})${required}${schema.description ? ` — ${schema.description}` : ''}`);
-        }
-        parts.push('');
-      }
-    } catch { /* skip malformed tools */ }
+  const toolsDir = join(agentDir, 'tools');
+  if (existsSync(toolsDir)) {
+    const files = readdirSync(toolsDir).filter(f => f.endsWith('.yaml'));
+    for (const file of files) {
+      try {
+        const content = readFileSync(join(toolsDir, file), 'utf-8');
+        const toolConfig = yaml.load(content) as any;
+        addToolToParts(parts, toolConfig);
+        hasTools = true;
+      } catch { /* skip malformed tools */ }
+    }
   }
 
-  return parts.join('\n');
+  // Add plugin tools
+  for (const plugin of plugins) {
+    for (const tool of plugin.tools) {
+      parts.push(`\n### [plugin:${plugin.manifest.id}] ${tool.name}`);
+      addToolToParts(parts, tool);
+      hasTools = true;
+    }
+  }
+
+  return hasTools ? parts.join('\n') : '';
+}
+
+function addToolToParts(parts: string[], toolConfig: any): void {
+  parts.push(`## ${toolConfig.name}`);
+  parts.push(`${toolConfig.description}\n`);
+
+  if (toolConfig.input_schema?.properties) {
+    parts.push('**Parameters:**');
+    for (const [name, schema] of Object.entries(toolConfig.input_schema.properties) as any) {
+      const required = toolConfig.input_schema.required?.includes(name) ? ' (required)' : '';
+      parts.push(`- \`${name}\` (${schema.type})${required}${schema.description ? ` — ${schema.description}` : ''}`);
+    }
+    parts.push('');
+  }
 }
 
 function exportSubAgents(
   agentDir: string,
-  manifest: ReturnType<typeof loadAgentManifest>,
+  manifest: any,
 ): SubAgentExport[] {
   if (!manifest.agents) return [];
 
@@ -330,7 +347,7 @@ function exportSubAgents(
 
     try {
       const subManifest = loadAgentManifest(subDir);
-      const soulMd = loadFileIfExists(join(subDir, 'SOUL.md')) ?? `# ${subManifest.name}\n${subManifest.description}`;
+      const soulMd = loadSoul(subDir) ?? `# ${subManifest.name}\n${subManifest.description}`;
       const agentsMd = buildAgentsMd(subDir, subManifest);
       const toolsMd = buildToolsMd(subDir);
       const skills = collectSkills(subDir);

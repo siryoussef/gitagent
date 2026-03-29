@@ -19,7 +19,12 @@ const program = new Command();
 program
   .name('gitagent')
   .description('A framework-agnostic, git-native standard for defining AI agents')
-  .version('0.1.0');
+  .version('0.1.0')
+  .option('-r, --repo <url>', 'GitHub repository URL to clone and work on')
+  .option('--pat <token>', 'GitHub Personal Access Token (or set GITHUB_TOKEN)')
+  .option('--session <branch>', 'Resume an existing session branch')
+  .option('-p, --prompt <text>', 'Single-shot prompt (skip REPL)')
+  .option('--mcp <server>', 'Add an MCP server URL or command');
 
 program.addCommand(initCommand);
 program.addCommand(validateCommand);

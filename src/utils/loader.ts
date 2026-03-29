@@ -64,6 +64,12 @@ export interface AgentManifest {
   compliance?: ComplianceConfig;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  plugins?: Record<string, {
+    enabled?: boolean;
+    source?: string;
+    version?: string;
+    config?: Record<string, unknown>;
+  }>;
 }
 
 export interface ComplianceConfig {
@@ -150,6 +156,18 @@ export function loadFileIfExists(path: string): string | null {
     return readFileSync(path, 'utf-8');
   }
   return null;
+}
+
+export function loadSoul(dir: string): string | null {
+  return loadFileIfExists(join(resolve(dir), 'SOUL.md'));
+}
+
+export function loadRules(dir: string): string | null {
+  return loadFileIfExists(join(resolve(dir), 'RULES.md'));
+}
+
+export function loadDuties(dir: string): string | null {
+  return loadFileIfExists(join(resolve(dir), 'DUTIES.md'));
 }
 
 export function loadYamlIfExists<T = unknown>(path: string): T | null {

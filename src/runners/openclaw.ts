@@ -8,6 +8,7 @@ import { AgentManifest } from '../utils/loader.js';
 import { error, info, success, warn } from '../utils/format.js';
 import { ensureOpenClawAuth } from '../utils/auth-provision.js';
 import { openclawMemory } from '../utils/memory-sync.js';
+import { HookRunner } from '../utils/hooks.js';
 
 export interface OpenClawRunOptions {
   prompt?: string;
@@ -108,6 +109,13 @@ export function runWithOpenClaw(agentDir: string, manifest: AgentManifest, optio
   }
 
   info(`Launching OpenClaw agent "${manifest.name}"...`);
+
+  const hookRunner = new HookRunner(agentDir);
+  const startHook = hookRunner.runHook('on_start', { agent: manifest.name, sessionId });
+  if (!startHook.allowed) {
+    error('Session blocked by on_start hook');
+    process.exit(1);
+  }
 
   try {
     const result = spawnSync('openclaw', args, {
